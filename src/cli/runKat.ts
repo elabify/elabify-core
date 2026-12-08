@@ -43,6 +43,27 @@ interface VectorFile {
 
 type Runner = (input: any, expected: any) => string | null;
 
+/**
+ * Vector files this package deliberately does NOT implement.
+ *
+ * The corpus is the cross-platform contract for every surface, not only for
+ * this library, and a few contracts belong to the holder apps rather than to
+ * the core. `selectNetwork` is one: it is presentation policy (which ledger a
+ * credential gets checked on, resolving the verifier's request against the
+ * credential's anchors, the build's reach and the holder's preference), with
+ * no hashing or encoding in it. Implementing it here to satisfy the runner
+ * would widen a published crypto library to carry a UI rule, and would add a
+ * fourth implementation of something that already has three.
+ *
+ * Listing it is not a hole: each entry names the suites that DO run it, and
+ * those three assert against this same file, so a vector added here still has
+ * to pass somewhere. An unlisted file with no runner is still a hard failure.
+ */
+const NOT_IMPLEMENTED_HERE: Readonly<Record<string, string>> = {
+  selectNetwork:
+    'client-surface policy; run by demo-web-app/react, MaknoonTests and the Android SDK',
+};
+
 const RUNNERS: Record<string, Runner> = {
   rpo256: ({ hex }, expected) => assertHex(bytesToHex(rpo256(hexToBytes(hex))), expected.hex),
 
@@ -165,6 +186,8 @@ export interface KatResult {
   readonly totalPass: number;
   readonly failures: number;
   readonly files: number;
+  /** Vector files with no runner here, by deliberate declaration. */
+  readonly skipped: readonly string[];
 }
 
 export function runKat(): KatResult {
@@ -172,18 +195,27 @@ export function runKat(): KatResult {
   const files = fs.readdirSync(dir).filter((f) => f.endsWith('.kat.json')).sort();
   if (files.length === 0) {
     process.stderr.write(`No KAT files found in ${dir}\n`);
-    return { totalPass: 0, failures: 0, files: 0 };
+    return { totalPass: 0, failures: 0, files: 0, skipped: [] };
   }
   process.stdout.write(`Running KAT vectors from ${path.relative(process.cwd(), dir)}/\n\n`);
 
   let totalPass = 0;
   let totalFail = 0;
   const failures: string[] = [];
+  const skipped: string[] = [];
 
   for (const filename of files) {
     const body: VectorFile = JSON.parse(fs.readFileSync(path.join(dir, filename), 'utf8'));
     const runner = RUNNERS[body.function];
     if (!runner) {
+      const why = NOT_IMPLEMENTED_HERE[body.function];
+      if (why) {
+        skipped.push(filename);
+        process.stdout.write(
+          `  \x1b[33m-\x1b[0m ${filename.padEnd(34)} skipped: ${why}\n`,
+        );
+        continue;
+      }
       process.stderr.write(`  \x1b[31m✗\x1b[0m ${filename}: no runner for "${body.function}"\n`);
       totalFail += body.vectors.length;
       continue;
@@ -210,5 +242,5 @@ export function runKat(): KatResult {
     for (const f of failures) process.stderr.write(`  ${f}\n`);
   }
 
-  return { totalPass, failures: totalFail, files: files.length };
+  return { totalPass, failures: totalFail, files: files.length, skipped };
 }

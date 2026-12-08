@@ -20,4 +20,14 @@ describe('KAT corpus regression gate', () => {
     expect(result.totalPass).toBeGreaterThan(0);
     expect(result.files).toBeGreaterThan(0);
   });
+
+  // A file with no runner here is skipped only when runKat names it and says
+  // why. Pinning the list keeps that from becoming a place to park a vector
+  // nobody runs: adding a file this package cannot execute now has to be a
+  // deliberate edit in two places, and the reviewer sees which other suites
+  // were claimed to cover it.
+  it('skips only the vector files declared as another surface\u2019s contract', () => {
+    const result = runKat();
+    expect([...result.skipped].sort()).toEqual(['network-selection.kat.json']);
+  });
 });
